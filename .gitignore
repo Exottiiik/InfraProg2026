@@ -19,7 +19,6 @@ credentials
 
 # Configuration dev versionnée : uniquement des valeurs non sensibles
 !/terraform/environments/dev/network/dev.tfvars
-!/terraform/environments/dev/application/dev.tfvars
 
 # Plans Terraform enregistrés et verrou local du state
 *.tfplan
