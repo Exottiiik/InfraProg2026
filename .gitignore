@@ -1,0 +1,18 @@
+# Terraform : état et fichiers locaux
+*.tfstate
+*.tfstate.*
+.terraform/
+crash.log
+crash.*.log
+
+# Variables locales pouvant contenir des valeurs sensibles
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
+
+# Identifiants et fichiers de configuration locaux
+.env
+.env.*
+!.env.example
+.aws/
+credentials
