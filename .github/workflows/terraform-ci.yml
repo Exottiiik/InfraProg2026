@@ -1,0 +1,47 @@
+name: Terraform CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+
+      - name: Check Terraform formatting
+        id: fmt
+        run: terraform fmt -check -diff -recursive terraform
+
+      - name: Initialize network
+        id: init_network
+        working-directory: terraform/environments/dev/network
+        run: terraform init -backend=false -input=false
+
+      - name: Validate network
+        id: validate_network
+        working-directory: terraform/environments/dev/network
+        run: terraform validate
+
+      - name: Initialize application
+        id: init_application
+        working-directory: terraform/environments/dev/application
+        run: terraform init -backend=false -input=false
+
+      - name: Validate application
+        id: validate_application
+        working-directory: terraform/environments/dev/application
+        run: terraform validate
