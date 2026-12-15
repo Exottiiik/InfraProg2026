@@ -3,6 +3,7 @@ locals {
 }
 
 resource "aws_vpc" "main" {
+  #checkov:skip=CKV2_AWS_11:La journalisation des flux reseau est reportee pour ce TP. Le diagnostic reseau ne disposera pas de ces journaux dans dev.
   cidr_block           = var.vpc_cidr
   enable_dns_support   = true
   enable_dns_hostnames = true
