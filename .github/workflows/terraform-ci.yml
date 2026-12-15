@@ -164,3 +164,32 @@ jobs:
               issue_number: context.issue.number,
               body,
             });
+  infracost:
+    name: Infracost cost estimate
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/infracost/ci:2
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Check out pull request base
+        uses: actions/checkout@v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Check out pull request head
+        uses: actions/checkout@v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+
+      - name: Compare Terraform costs
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: infracost-ci diff --base-path base --head-path head
