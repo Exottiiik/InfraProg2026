@@ -47,5 +47,3 @@ jobs:
           path: terraform/environments/dev/network/deploy.tfplan
           retention-days: 1
           if-no-files-found: error
-      - name: Apply saved Terraform plan
-        run: terraform apply -input=false deploy.tfplan
