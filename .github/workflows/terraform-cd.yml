@@ -1,0 +1,51 @@
+name: Terraform CD
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  dev-network:
+    name: Plan dev network
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform/environments/dev/network
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.3
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      - name: Save Terraform plan
+        run: terraform plan -input=false -var-file=dev.tfvars -out=deploy.tfplan
+
+      - name: Summarize Terraform plan
+        run: |
+          terraform show -no-color deploy.tfplan > "$RUNNER_TEMP/dev-network-plan.txt"
+          {
+            printf '### Terraform plan — dev / network\n\n'
+            printf 'Commit: `%s`\n\n' "$GITHUB_SHA"
+            printf '```text\n'
+            cat "$RUNNER_TEMP/dev-network-plan.txt"
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Terraform plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-network-plan-${{ github.run_attempt }}
+          path: terraform/environments/dev/network/deploy.tfplan
+          retention-days: 1
+          if-no-files-found: error
+      - name: Apply saved Terraform plan
+        run: terraform apply -input=false deploy.tfplan
