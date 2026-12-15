@@ -193,3 +193,22 @@ jobs:
           INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: infracost-ci diff --base-path base --head-path head
+
+  alls-green:
+    name: check
+    runs-on: ubuntu-latest
+    needs: [terraform, infracost]
+    if: ${{ always() }}
+    steps:
+      - name: Verify CI job results
+        env:
+          TERRAFORM_RESULT: ${{ needs.terraform.result }}
+          INFRACOST_RESULT: ${{ needs.infracost.result }}
+        run: |
+          printf 'Terraform: %s\nInfracost: %s\n' \
+            "$TERRAFORM_RESULT" "$INFRACOST_RESULT"
+
+          if [ "$TERRAFORM_RESULT" != "success" ] || \
+             [ "$INFRACOST_RESULT" != "success" ]; then
+            exit 1
+          fi
