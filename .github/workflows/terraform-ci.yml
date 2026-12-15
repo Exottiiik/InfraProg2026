@@ -4,13 +4,13 @@ on:
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
-
 jobs:
   terraform:
     name: Terraform checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v6.0.3
@@ -47,19 +47,120 @@ jobs:
         run: terraform validate
       
       - name: Scan Terraform with Checkov
+        id: checkov
         uses: bridgecrewio/checkov-action@v12
         with:
           directory: terraform
           framework: terraform
-          output_format: cli
+          output_format: cli,json
+          output_file_path: console,checkov-results.json
           soft_fail: false
+
       - name: Plan Terraform network
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        id: plan_network
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: terraform/environments/dev/network
+        shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: |
           terraform init -input=false
-          terraform plan -input=false -no-color -var-file=dev.tfvars
+          terraform plan -input=false -no-color -var-file=dev.tfvars \
+            | tee "$RUNNER_TEMP/network-plan.txt"
+
+      - name: Comment Terraform results on the pull request
+        if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/github-script@v8
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+          INIT_NETWORK: ${{ steps.init_network.outcome }}
+          VALIDATE_NETWORK: ${{ steps.validate_network.outcome }}
+          INIT_APPLICATION: ${{ steps.init_application.outcome }}
+          VALIDATE_APPLICATION: ${{ steps.validate_application.outcome }}
+          CHECKOV: ${{ steps.checkov.outcome }}
+          PLAN_NETWORK: ${{ steps.plan_network.outcome }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const status = (value) => ({
+              success: '✅ Réussi',
+              failure: '❌ Échoué',
+              skipped: '⏭️ Non exécuté',
+              cancelled: '⚪ Annulé',
+            }[value] ?? '— Indisponible');
+
+            let checkovDetails = '';
+            if (process.env.CHECKOV === 'failure') {
+              try {
+                const report = JSON.parse(fs.readFileSync(
+                  path.join(process.env.GITHUB_WORKSPACE, 'checkov-results.json'),
+                  'utf8',
+                ));
+                const ids = [...new Set([report].flat().flatMap(
+                  (entry) => (entry.results?.failed_checks ?? []).map(
+                    (check) => check.check_id,
+                  ),
+                ).filter((id) => /^CKV(?:2)?_[A-Z0-9_]+$/.test(id)))].sort();
+
+                checkovDetails = ids.length
+                  ? `**Règles en échec :** ${ids.map((id) => `\`${id}\``).join(', ')}`
+                  : 'Aucun identifiant extrait. Voir les logs Checkov.';
+              } catch {
+                checkovDetails = 'Rapport Checkov absent ou illisible. Voir les logs.';
+              }
+            }
+
+            let planDetails = 'Aucun résumé disponible. Voir les logs Actions.';
+            if (process.env.PLAN_NETWORK === 'success') {
+              const file = path.join(process.env.RUNNER_TEMP, 'network-plan.txt');
+              if (fs.existsSync(file)) {
+                const output = fs.readFileSync(file, 'utf8');
+                const counts = output.match(
+                  /^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy\.$/m,
+                );
+                if (counts) {
+                  planDetails = `À ajouter : ${counts[1]} · À modifier : ${counts[2]} · À détruire : ${counts[3]}`;
+                } else if (/^No changes\./m.test(output)) {
+                  planDetails = 'Aucun changement.';
+                }
+              }
+            }
+
+            const body = [
+              '### Résultats Terraform — dev',
+              '',
+              '| Contrôle | Résultat |',
+              '| --- | --- |',
+              `| Formatage global | ${status(process.env.FMT)} |`,
+              `| Checkov — scan global | ${status(process.env.CHECKOV)} |`,
+              '',
+              '#### `terraform/environments/dev/network`',
+              `- Initialisation pour validation : ${status(process.env.INIT_NETWORK)}`,
+              `- Validation : ${status(process.env.VALIDATE_NETWORK)}`,
+              `- Plan avec backend S3 : ${status(process.env.PLAN_NETWORK)}`,
+              '',
+              '<details>',
+              '<summary>Résumé du plan réseau</summary>',
+              '',
+              planDetails,
+              '',
+              '</details>',
+              '',
+              '#### `terraform/environments/dev/application`',
+              `- Initialisation pour validation : ${status(process.env.INIT_APPLICATION)}`,
+              `- Validation : ${status(process.env.VALIDATE_APPLICATION)}`,
+              '- Plan : pas encore configuré.',
+              '',
+              checkovDetails,
+              '',
+              `[Voir le run Actions](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID})`,
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body,
+            });
