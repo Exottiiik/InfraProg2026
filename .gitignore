@@ -17,8 +17,9 @@ crash.*.log
 .aws/
 credentials
 
-# Configuration dev versionnée : uniquement des valeurs non sensibles
+# Configuration réseau versionnée : uniquement des valeurs non sensibles
 !/terraform/environments/dev/network/dev.tfvars
+!/terraform/environments/staging/network/staging.tfvars
 
 # Plans Terraform enregistrés et verrou local du state
 *.tfplan
