@@ -1,0 +1,288 @@
+name: Terraform CD
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  dev-network:
+    name: Deploy dev network
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: dev
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform/environments/dev/network
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.3
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      - name: Save Terraform plan
+        run: terraform plan -input=false -var-file=dev.tfvars -out=deploy.tfplan
+
+      - name: Summarize Terraform plan
+        run: |
+          terraform show -no-color deploy.tfplan > "$RUNNER_TEMP/dev-network-plan.txt"
+          {
+            printf '### Terraform plan — dev / network\n\n'
+            printf 'Commit: `%s`\n\n' "$GITHUB_SHA"
+            printf '```text\n'
+            cat "$RUNNER_TEMP/dev-network-plan.txt"
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Terraform plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-network-plan-${{ github.run_attempt }}
+          path: terraform/environments/dev/network/deploy.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Manual approval for production
+        if: ${{ true }}
+        uses: trstringer/manual-approval@v1
+        with:
+          secret: ${{ github.token }}
+          approvers: Exottiiik
+          minimum-approvals: 1
+          issue-title: "Approbation requise — Déploiement ${{ env.ENVIRONMENT }} (network)"
+          issue-body: |
+            Un déploiement attend votre validation avant `terraform apply`.
+            - **Commit :** `${{ github.sha }}`
+            - **Workflow run :** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            - **Plan :** consultez l'artefact et le résumé du job ci-dessus.
+          exclude-workflow-initiator-as-approver: false
+          fail-on-denial: true
+
+      - name: Apply Terraform plan
+        run: terraform apply -input=false -auto-approve deploy.tfplan
+
+  dev-application:
+    name: Deploy dev application
+    needs: [dev-network]
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: dev
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform/environments/dev/application
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.3
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      - name: Save Terraform plan
+        run: terraform plan -input=false -var-file=dev.tfvars -out=deploy.tfplan
+
+      - name: Summarize Terraform plan
+        run: |
+          terraform show -no-color deploy.tfplan > "$RUNNER_TEMP/dev-application-plan.txt"
+          {
+            printf '### Terraform plan — dev / application\n\n'
+            printf 'Commit: `%s`\n\n' "$GITHUB_SHA"
+            printf '```text\n'
+            cat "$RUNNER_TEMP/dev-application-plan.txt"
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Terraform plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-application-plan-${{ github.run_attempt }}
+          path: terraform/environments/dev/application/deploy.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Manual approval for production
+        if: ${{ env.ENVIRONMENT == 'prod' }}
+        uses: trstringer/manual-approval@v1
+        with:
+          secret: ${{ github.token }}
+          approvers: Exottiiik
+          minimum-approvals: 1
+          issue-title: "Approbation requise — Déploiement ${{ env.ENVIRONMENT }} (application)"
+          issue-body: |
+            Un déploiement attend votre validation avant `terraform apply`.
+            - **Commit :** `${{ github.sha }}`
+            - **Workflow run :** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            - **Plan :** consultez l'artefact et le résumé du job ci-dessus.
+          exclude-workflow-initiator-as-approver: true
+          fail-on-denial: true
+
+      - name: Apply Terraform plan
+        run: terraform apply -input=false -auto-approve deploy.tfplan
+
+      - name: Export deployment outputs
+        run: |
+          PUBLIC_DNS=$(terraform output -raw public_dns)
+          {
+            printf '### Outputs — dev / application\n\n'
+            printf '- **URL Nginx :** http://%s\n' "$PUBLIC_DNS"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  staging-network:
+    name: Deploy staging network
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: staging
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform/environments/staging/network
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.3
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      - name: Save Terraform plan
+        run: terraform plan -input=false -var-file=staging.tfvars -out=deploy.tfplan
+
+      - name: Summarize Terraform plan
+        run: |
+          terraform show -no-color deploy.tfplan > "$RUNNER_TEMP/staging-network-plan.txt"
+          {
+            printf '### Terraform plan — staging / network\n\n'
+            printf 'Commit: `%s`\n\n' "$GITHUB_SHA"
+            printf '```text\n'
+            cat "$RUNNER_TEMP/staging-network-plan.txt"
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Terraform plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-network-plan-${{ github.run_attempt }}
+          path: terraform/environments/staging/network/deploy.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Manual approval for production
+        if: ${{ env.ENVIRONMENT == 'prod' }}
+        uses: trstringer/manual-approval@v1
+        with:
+          secret: ${{ github.token }}
+          approvers: Exottiiik
+          minimum-approvals: 1
+          issue-title: "Approbation requise — Déploiement ${{ env.ENVIRONMENT }} (network)"
+          issue-body: |
+            Un déploiement attend votre validation avant `terraform apply`.
+            - **Commit :** `${{ github.sha }}`
+            - **Workflow run :** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            - **Plan :** consultez l'artefact et le résumé du job ci-dessus.
+          exclude-workflow-initiator-as-approver: true
+          fail-on-denial: true
+
+      - name: Apply Terraform plan
+        run: terraform apply -input=false -auto-approve deploy.tfplan
+
+  staging-application:
+    name: Deploy staging application
+    needs: [staging-network]
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: staging
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform/environments/staging/application
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.3
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      - name: Save Terraform plan
+        run: terraform plan -input=false -var-file=staging.tfvars -out=deploy.tfplan
+
+      - name: Summarize Terraform plan
+        run: |
+          terraform show -no-color deploy.tfplan > "$RUNNER_TEMP/staging-application-plan.txt"
+          {
+            printf '### Terraform plan — staging / application\n\n'
+            printf 'Commit: `%s`\n\n' "$GITHUB_SHA"
+            printf '```text\n'
+            cat "$RUNNER_TEMP/staging-application-plan.txt"
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Terraform plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-application-plan-${{ github.run_attempt }}
+          path: terraform/environments/staging/application/deploy.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Manual approval for production
+        if: ${{ env.ENVIRONMENT == 'prod' }}
+        uses: trstringer/manual-approval@v1
+        with:
+          secret: ${{ github.token }}
+          approvers: Exottiiik
+          minimum-approvals: 1
+          issue-title: "Approbation requise — Déploiement ${{ env.ENVIRONMENT }} (application)"
+          issue-body: |
+            Un déploiement attend votre validation avant `terraform apply`.
+            - **Commit :** `${{ github.sha }}`
+            - **Workflow run :** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            - **Plan :** consultez l'artefact et le résumé du job ci-dessus.
+          exclude-workflow-initiator-as-approver: true
+          fail-on-denial: true
+
+      - name: Apply Terraform plan
+        run: terraform apply -input=false -auto-approve deploy.tfplan
+
+      - name: Export deployment outputs
+        run: |
+          PUBLIC_DNS=$(terraform output -raw public_dns)
+          {
+            printf '### Outputs — staging / application\n\n'
+            printf '- **URL Nginx :** http://%s\n' "$PUBLIC_DNS"
+          } >> "$GITHUB_STEP_SUMMARY"
