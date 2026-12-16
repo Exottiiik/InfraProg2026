@@ -36,8 +36,8 @@ module "application" {
 
   project          = var.project
   environment      = var.environment
-  vpc_id           = try(data.terraform_remote_state.network.outputs.vpc_id)
-  public_subnet_id = try(data.terraform_remote_state.network.outputs.public_subnet_ids[var.availability_zone])
+  vpc_id           = try(data.terraform_remote_state.network.outputs.vpc_id, "vpc-00000000")
+  public_subnet_id = try(data.terraform_remote_state.network.outputs.public_subnet_ids[var.availability_zone], "subnet-00000000")
   ami_id           = nonsensitive(data.aws_ssm_parameter.al2023.value)
   instance_type    = var.instance_type
 }
