@@ -129,8 +129,12 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: |
           terraform init -input=false
-          terraform plan -input=false -no-color -var-file=staging.tfvars \
-            | tee "$RUNNER_TEMP/staging-application-plan.txt"
+          if aws s3api head-object --bucket heh-tfstate-staging-ag --key staging/network/terraform.tfstate >/dev/null 2>&1; then
+            terraform plan -input=false -no-color -var-file=staging.tfvars \
+              | tee "$RUNNER_TEMP/staging-application-plan.txt"
+          else
+            echo "Remote state staging/network absent : plan reporté après le premier déploiement réseau."
+          fi
 
       - name: Comment Terraform results on the pull request
         if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository }}

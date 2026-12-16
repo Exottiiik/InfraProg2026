@@ -25,14 +25,6 @@ data "terraform_remote_state" "network" {
     key    = "staging/network/terraform.tfstate"
     region = "us-east-1"
   }
-
-  defaults = {
-    vpc_id = "vpc-00000000"
-    public_subnet_ids = {
-      "us-east-1a" = "subnet-00000000"
-      "us-east-1b" = "subnet-00000000"
-    }
-  }
 }
 
 data "aws_ssm_parameter" "al2023" {
@@ -44,8 +36,8 @@ module "application" {
 
   project          = var.project
   environment      = var.environment
-  vpc_id           = try(data.terraform_remote_state.network.outputs.vpc_id, "vpc-00000000")
-  public_subnet_id = try(data.terraform_remote_state.network.outputs.public_subnet_ids[var.availability_zone], "subnet-00000000")
+  vpc_id           = data.terraform_remote_state.network.outputs.vpc_id
+  public_subnet_id = data.terraform_remote_state.network.outputs.public_subnet_ids[var.availability_zone]
   ami_id           = nonsensitive(data.aws_ssm_parameter.al2023.value)
   instance_type    = var.instance_type
 }
