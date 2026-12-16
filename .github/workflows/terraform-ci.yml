@@ -26,26 +26,46 @@ jobs:
         id: fmt
         run: terraform fmt -check -diff -recursive terraform
 
-      - name: Initialize network
-        id: init_network
+      - name: Initialize dev network
+        id: init_dev_network
         working-directory: terraform/environments/dev/network
         run: terraform init -backend=false -input=false
 
-      - name: Validate network
-        id: validate_network
+      - name: Validate dev network
+        id: validate_dev_network
         working-directory: terraform/environments/dev/network
         run: terraform validate
 
-      - name: Initialize application
-        id: init_application
+      - name: Initialize dev application
+        id: init_dev_application
         working-directory: terraform/environments/dev/application
         run: terraform init -backend=false -input=false
 
-      - name: Validate application
-        id: validate_application
+      - name: Validate dev application
+        id: validate_dev_application
         working-directory: terraform/environments/dev/application
         run: terraform validate
-      
+
+      - name: Initialize staging network
+        id: init_staging_network
+        working-directory: terraform/environments/staging/network
+        run: terraform init -backend=false -input=false
+
+      - name: Validate staging network
+        id: validate_staging_network
+        working-directory: terraform/environments/staging/network
+        run: terraform validate
+
+      - name: Initialize staging application
+        id: init_staging_application
+        working-directory: terraform/environments/staging/application
+        run: terraform init -backend=false -input=false
+
+      - name: Validate staging application
+        id: validate_staging_application
+        working-directory: terraform/environments/staging/application
+        run: terraform validate
+
       - name: Scan Terraform with Checkov
         id: checkov
         uses: bridgecrewio/checkov-action@v12
@@ -56,8 +76,8 @@ jobs:
           output_file_path: console,checkov-results.json
           soft_fail: false
 
-      - name: Plan Terraform network
-        id: plan_network
+      - name: Plan dev network
+        id: plan_dev_network
         if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: terraform/environments/dev/network
         shell: bash
@@ -68,19 +88,68 @@ jobs:
         run: |
           terraform init -input=false
           terraform plan -input=false -no-color -var-file=dev.tfvars \
-            | tee "$RUNNER_TEMP/network-plan.txt"
+            | tee "$RUNNER_TEMP/dev-network-plan.txt"
+
+      - name: Plan dev application
+        id: plan_dev_application
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: terraform/environments/dev/application
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -no-color -var-file=dev.tfvars \
+            | tee "$RUNNER_TEMP/dev-application-plan.txt"
+
+      - name: Plan staging network
+        id: plan_staging_network
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: terraform/environments/staging/network
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -no-color -var-file=staging.tfvars \
+            | tee "$RUNNER_TEMP/staging-network-plan.txt"
+
+      - name: Plan staging application
+        id: plan_staging_application
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: terraform/environments/staging/application
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -no-color -var-file=staging.tfvars \
+            | tee "$RUNNER_TEMP/staging-application-plan.txt"
 
       - name: Comment Terraform results on the pull request
         if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/github-script@v8
         env:
           FMT: ${{ steps.fmt.outcome }}
-          INIT_NETWORK: ${{ steps.init_network.outcome }}
-          VALIDATE_NETWORK: ${{ steps.validate_network.outcome }}
-          INIT_APPLICATION: ${{ steps.init_application.outcome }}
-          VALIDATE_APPLICATION: ${{ steps.validate_application.outcome }}
           CHECKOV: ${{ steps.checkov.outcome }}
-          PLAN_NETWORK: ${{ steps.plan_network.outcome }}
+          INIT_DEV_NET: ${{ steps.init_dev_network.outcome }}
+          VAL_DEV_NET: ${{ steps.validate_dev_network.outcome }}
+          PLAN_DEV_NET: ${{ steps.plan_dev_network.outcome }}
+          INIT_DEV_APP: ${{ steps.init_dev_application.outcome }}
+          VAL_DEV_APP: ${{ steps.validate_dev_application.outcome }}
+          PLAN_DEV_APP: ${{ steps.plan_dev_application.outcome }}
+          INIT_STG_NET: ${{ steps.init_staging_network.outcome }}
+          VAL_STG_NET: ${{ steps.validate_staging_network.outcome }}
+          PLAN_STG_NET: ${{ steps.plan_staging_network.outcome }}
+          INIT_STG_APP: ${{ steps.init_staging_application.outcome }}
+          VAL_STG_APP: ${{ steps.validate_staging_application.outcome }}
+          PLAN_STG_APP: ${{ steps.plan_staging_application.outcome }}
         with:
           script: |
             const fs = require('node:fs');
@@ -92,6 +161,17 @@ jobs:
               cancelled: '⚪ Annulé',
             }[value] ?? '— Indisponible');
 
+            const summarizePlan = (outcome, filename) => {
+              if (outcome !== 'success') return 'Aucun résumé disponible. Voir les logs Actions.';
+              const file = path.join(process.env.RUNNER_TEMP, filename);
+              if (!fs.existsSync(file)) return 'Fichier de plan absent.';
+              const output = fs.readFileSync(file, 'utf8');
+              const counts = output.match(/^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy\.$/m);
+              if (counts) return `À ajouter : ${counts[1]} · À modifier : ${counts[2]} · À détruire : ${counts[3]}`;
+              if (/^No changes\./m.test(output)) return 'Aucun changement.';
+              return 'Voir les logs Actions.';
+            };
+
             let checkovDetails = '';
             if (process.env.CHECKOV === 'failure') {
               try {
@@ -100,9 +180,7 @@ jobs:
                   'utf8',
                 ));
                 const ids = [...new Set([report].flat().flatMap(
-                  (entry) => (entry.results?.failed_checks ?? []).map(
-                    (check) => check.check_id,
-                  ),
+                  (entry) => (entry.results?.failed_checks ?? []).map((check) => check.check_id),
                 ).filter((id) => /^CKV(?:2)?_[A-Z0-9_]+$/.test(id)))].sort();
 
                 checkovDetails = ids.length
@@ -113,24 +191,8 @@ jobs:
               }
             }
 
-            let planDetails = 'Aucun résumé disponible. Voir les logs Actions.';
-            if (process.env.PLAN_NETWORK === 'success') {
-              const file = path.join(process.env.RUNNER_TEMP, 'network-plan.txt');
-              if (fs.existsSync(file)) {
-                const output = fs.readFileSync(file, 'utf8');
-                const counts = output.match(
-                  /^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy\.$/m,
-                );
-                if (counts) {
-                  planDetails = `À ajouter : ${counts[1]} · À modifier : ${counts[2]} · À détruire : ${counts[3]}`;
-                } else if (/^No changes\./m.test(output)) {
-                  planDetails = 'Aucun changement.';
-                }
-              }
-            }
-
             const body = [
-              '### Résultats Terraform — dev',
+              '### Résultats Terraform — dev & staging',
               '',
               '| Contrôle | Résultat |',
               '| --- | --- |',
@@ -138,21 +200,20 @@ jobs:
               `| Checkov — scan global | ${status(process.env.CHECKOV)} |`,
               '',
               '#### `terraform/environments/dev/network`',
-              `- Initialisation pour validation : ${status(process.env.INIT_NETWORK)}`,
-              `- Validation : ${status(process.env.VALIDATE_NETWORK)}`,
-              `- Plan avec backend S3 : ${status(process.env.PLAN_NETWORK)}`,
-              '',
-              '<details>',
-              '<summary>Résumé du plan réseau</summary>',
-              '',
-              planDetails,
-              '',
-              '</details>',
+              `- Initialisation : ${status(process.env.INIT_DEV_NET)} · Validation : ${status(process.env.VAL_DEV_NET)} · Plan : ${status(process.env.PLAN_DEV_NET)}`,
+              `- Résumé : ${summarizePlan(process.env.PLAN_DEV_NET, 'dev-network-plan.txt')}`,
               '',
               '#### `terraform/environments/dev/application`',
-              `- Initialisation pour validation : ${status(process.env.INIT_APPLICATION)}`,
-              `- Validation : ${status(process.env.VALIDATE_APPLICATION)}`,
-              '- Plan : pas encore configuré.',
+              `- Initialisation : ${status(process.env.INIT_DEV_APP)} · Validation : ${status(process.env.VAL_DEV_APP)} · Plan : ${status(process.env.PLAN_DEV_APP)}`,
+              `- Résumé : ${summarizePlan(process.env.PLAN_DEV_APP, 'dev-application-plan.txt')}`,
+              '',
+              '#### `terraform/environments/staging/network`',
+              `- Initialisation : ${status(process.env.INIT_STG_NET)} · Validation : ${status(process.env.VAL_STG_NET)} · Plan : ${status(process.env.PLAN_STG_NET)}`,
+              `- Résumé : ${summarizePlan(process.env.PLAN_STG_NET, 'staging-network-plan.txt')}`,
+              '',
+              '#### `terraform/environments/staging/application`',
+              `- Initialisation : ${status(process.env.INIT_STG_APP)} · Validation : ${status(process.env.VAL_STG_APP)} · Plan : ${status(process.env.PLAN_STG_APP)}`,
+              `- Résumé : ${summarizePlan(process.env.PLAN_STG_APP, 'staging-application-plan.txt')}`,
               '',
               checkovDetails,
               '',
@@ -164,6 +225,7 @@ jobs:
               issue_number: context.issue.number,
               body,
             });
+
   infracost:
     name: Infracost cost estimate
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
@@ -172,7 +234,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-
     steps:
       - name: Check out pull request base
         uses: actions/checkout@v6.0.3

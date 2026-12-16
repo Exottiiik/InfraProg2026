@@ -20,6 +20,8 @@ credentials
 # Configuration réseau versionnée : uniquement des valeurs non sensibles
 !/terraform/environments/dev/network/dev.tfvars
 !/terraform/environments/staging/network/staging.tfvars
+!/terraform/environments/dev/application/dev.tfvars
+!/terraform/environments/staging/application/staging.tfvars
 
 # Plans Terraform enregistrés et verrou local du state
 *.tfplan

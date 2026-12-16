@@ -1,0 +1,5 @@
+aws_region        = "us-east-1"
+availability_zone = "us-east-1a"
+project           = "heh"
+environment       = "staging"
+instance_type     = "t3.small"
