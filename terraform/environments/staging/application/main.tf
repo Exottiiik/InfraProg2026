@@ -25,6 +25,14 @@ data "terraform_remote_state" "network" {
     key    = "staging/network/terraform.tfstate"
     region = "us-east-1"
   }
+
+  defaults = {
+    vpc_id = "vpc-00000000"
+    public_subnet_ids = {
+      "us-east-1a" = "subnet-00000000"
+      "us-east-1b" = "subnet-00000000"
+    }
+  }
 }
 
 data "aws_ssm_parameter" "al2023" {
