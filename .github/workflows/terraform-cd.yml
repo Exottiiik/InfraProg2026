@@ -56,7 +56,7 @@ jobs:
           if-no-files-found: error
 
       - name: Manual approval for production
-        if: ${{ env.ENVIRONMENT == 'prod' }}
+        if: ${{ true }}
         uses: trstringer/manual-approval@v1
         with:
           secret: ${{ github.token }}
@@ -68,7 +68,7 @@ jobs:
             - **Commit :** `${{ github.sha }}`
             - **Workflow run :** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             - **Plan :** consultez l'artefact et le résumé du job ci-dessus.
-          exclude-workflow-initiator-as-approver: true
+          exclude-workflow-initiator-as-approver: false
           fail-on-denial: true
 
       - name: Apply Terraform plan
